@@ -24,8 +24,8 @@ void setup() {
 
   // Configure sensor settings
   particleSensor.setup(); 
-  particleSensor.setPulseAmplitudeRed(0x0A); 
-  particleSensor.setPulseAmplitudeIR(0x0A);
+  particleSensor.setPulseAmplitudeRed(0x24); 
+  particleSensor.setPulseAmplitudeIR(0x24);
 
   Serial.println("Place your finger on the sensor.");
 }
@@ -33,25 +33,29 @@ void setup() {
 void loop() {
 
   long irValue = particleSensor.getIR();
+  long redValue = particleSensor.getRed();
 
-  if (irValue < 50000) {
-    Serial.println("No finger detected.");
-    delay(1000);
-    return;
-  }
-
-  if (checkForBeat(irValue) == true) {
-
+  if (checkForBeat(irValue)) {
     long delta = millis() - lastBeat;
     lastBeat = millis();
-
     beatsPerMinute = 60 / (delta / 1000.0);
-
-    if (beatsPerMinute < 255 && beatsPerMinute > 20) {
-      Serial.print("Heart Rate (BPM): ");
-      Serial.println(beatsPerMinute);
-    }
   }
 
-  delay(10);
+  float ratio = 0;
+  if (irValue > 0) {
+    ratio = (float)redValue / (float)irValue;
+  }
+
+  Serial.print("BPM: ");
+  Serial.print(beatsPerMinute);
+  Serial.print("  Ratio: ");
+  Serial.println(ratio);
+
+  if (ratio < 0.5) {
+    Serial.println("Status: Possible Low Hemoglobin");
+  } else {
+    Serial.println("Status: Normal Range");
+  }
+
+  delay(2000);
 }
