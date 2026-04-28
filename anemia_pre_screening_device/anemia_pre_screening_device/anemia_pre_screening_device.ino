@@ -1,5 +1,6 @@
 #include <Wire.h>
-#include "MAX30105.h"
+#include "MAX30105.h"//
+#include "heartRate.h"
 
 MAX30105 particleSensor;
 
@@ -21,4 +22,19 @@ void loop() {
   Serial.print("IR Value: ");
   Serial.println(irValue);
   delay(1000);
+  long lastBeat = 0;
+float beatsPerMinute;
+
+void loop() {
+  long irValue = particleSensor.getIR();
+
+  if (checkForBeat(irValue)) {
+    long delta = millis() - lastBeat;
+    lastBeat = millis();
+    beatsPerMinute = 60 / (delta / 1000.0);
+
+    Serial.print("BPM: ");
+    Serial.println(beatsPerMinute);
+  }
+}
 }
