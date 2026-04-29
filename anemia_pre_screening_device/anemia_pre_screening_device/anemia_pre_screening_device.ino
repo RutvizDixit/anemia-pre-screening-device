@@ -6,9 +6,15 @@
 
 // ---------------- OLED ----------------
 #define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
+#define SCREEN_HEIGHT 
+#define OLED_MOSI 23
+#define OLED_CLK  18
+#define OLED_DC   17
+#define OLED_CS   5
+#define OLED_RESET 16
 #define OLED_RESET -1
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+Adafruit_SSD1306 display(128, 64,
+  OLED_MOSI, OLED_CLK, OLED_DC, OLED_RESET, OLED_CS);
 
 // ---------------- SENSOR ----------------
 MAX30105 particleSensor;
@@ -34,10 +40,10 @@ void setup() {
   Serial.begin(115200);
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  Wire.begin(21, 22);
+  
 
   // OLED init
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+  if (!display.begin(SSD1306_SWITCHCAPVCC)) {
     Serial.println("OLED failed");
     while (1);
   }
@@ -52,8 +58,8 @@ void setup() {
   }
 
   particleSensor.setup();
-  particleSensor.setPulseAmplitudeRed(0x0A);
-  particleSensor.setPulseAmplitudeIR(0x0A);
+  particleSensor.setPulseAmplitudeRed(0x24);
+  particleSensor.setPulseAmplitudeIR(0x24);
 
   showProfileScreen();
 }
