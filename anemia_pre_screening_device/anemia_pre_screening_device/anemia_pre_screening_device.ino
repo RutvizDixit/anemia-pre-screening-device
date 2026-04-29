@@ -1,61 +1,203 @@
 #include <Wire.h>
 #include "MAX30105.h"
 #include "heartRate.h"
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 
+// ---------------- OLED ----------------
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET -1
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+// ---------------- SENSOR ----------------
 MAX30105 particleSensor;
 
-long lastBeat = 0;  
+// ---------------- BUTTON ----------------
+#define BUTTON_PIN 15
+
+// ---------------- PROFILE ----------------
+int profile = 0;   // 0=Male, 1=Female, 2=Child
+bool selectingProfile = true;
+unsigned long pressStart = 0;
+long riskThreshold = 60000;
+
+// ---------------- HEART RATE ----------------
+const byte RATE_SIZE = 4;
+byte rates[RATE_SIZE];
+byte rateSpot = 0;
+long lastBeat = 0;
 float beatsPerMinute;
 int beatAvg;
 
 void setup() {
   Serial.begin(115200);
-  delay(1000);
 
-  Serial.println("Initializing MAX30102...");
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  Wire.begin(21, 22);
 
-  // Initialize sensor
-  if (!particleSensor.begin(Wire, I2C_SPEED_STANDARD)) {
-    Serial.println("MAX30102 not found. Check wiring.");
+  // OLED init
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println("OLED failed");
     while (1);
   }
 
-  Serial.println("Sensor detected.");
+  display.clearDisplay();
+  display.setTextColor(WHITE);
 
-  // Configure sensor settings
-  particleSensor.setup(); 
-  particleSensor.setPulseAmplitudeRed(0x24); 
-  particleSensor.setPulseAmplitudeIR(0x24);
+  // MAX30102 init
+  if (!particleSensor.begin(Wire, I2C_SPEED_FAST)) {
+    Serial.println("MAX30102 not found");
+    while (1);
+  }
 
-  Serial.println("Place your finger on the sensor.");
+  particleSensor.setup();
+  particleSensor.setPulseAmplitudeRed(0x0A);
+  particleSensor.setPulseAmplitudeIR(0x0A);
+
+  showProfileScreen();
 }
 
 void loop() {
 
+  // -------- PROFILE SELECTION --------
+  while (selectingProfile) {
+
+    if (digitalRead(BUTTON_PIN) == LOW) {
+      delay(300);  // debounce
+      pressStart = millis();
+
+      while (digitalRead(BUTTON_PIN) == LOW);
+
+      unsigned long pressDuration = millis() - pressStart;
+
+      if (pressDuration < 1500) {
+        profile++;
+        if (profile > 2) profile = 0;
+      } else {
+        selectingProfile = false;
+        setThreshold();
+        display.clearDisplay();
+      }
+    }
+
+    showProfileScreen();
+  }
+
+  // -------- SENSOR READING --------
   long irValue = particleSensor.getIR();
-  long redValue = particleSensor.getRed();
+
+  if (irValue < 5000) {
+    showMessage("Place Finger Properly");
+    return;
+  }
 
   if (checkForBeat(irValue)) {
+
     long delta = millis() - lastBeat;
     lastBeat = millis();
+
     beatsPerMinute = 60 / (delta / 1000.0);
+
+    if (beatsPerMinute < 255 && beatsPerMinute > 20) {
+      rates[rateSpot++] = (byte)beatsPerMinute;
+      rateSpot %= RATE_SIZE;
+
+      beatAvg = 0;
+      for (byte x = 0; x < RATE_SIZE; x++)
+        beatAvg += rates[x];
+      beatAvg /= RATE_SIZE;
+    }
   }
 
-  float ratio = 0;
-  if (irValue > 0) {
-    ratio = (float)redValue / (float)irValue;
+  float spo2 = estimateSpO2();
+
+  bool anemiaRisk = false;
+  if (irValue < riskThreshold) {
+    anemiaRisk = true;
   }
 
-  Serial.print("BPM: ");
-  Serial.print(beatsPerMinute);
-  Serial.print("  Ratio: ");
-  Serial.println(ratio);
-
-  if (ratio < 0.5) {
-    Serial.println("Status: Possible Low Hemoglobin");
-  } else {
-    Serial.println("Status: Normal Range");
-  }
-
-  delay(2000);
+  displayData(beatAvg, spo2, anemiaRisk);
 }
+
+// ---------------- FUNCTIONS ----------------
+
+void showProfileScreen() {
+
+  display.clearDisplay();
+  display.setCursor(0, 0);
+  display.setTextSize(1);
+  display.println("Select Profile:");
+
+  display.setTextSize(2);
+  if (profile == 0) display.println("Male");
+  if (profile == 1) display.println("Female");
+  if (profile == 2) display.println("Child");
+
+  display.setTextSize(1);
+  display.println("");
+  display.println("Short Press: Change");
+  display.println("Long Press: Confirm");
+
+  display.display();
+  delay(200);
+}
+
+void setThreshold() {
+
+  // Tuned demo thresholds (adjust after testing IR values)
+  if (profile == 0) riskThreshold = 60000;   // Male
+  if (profile == 1) riskThreshold = 65000;   // Female
+  if (profile == 2) riskThreshold = 70000;   // Child
+}
+
+void showMessage(String msg) {
+
+  display.clearDisplay();
+  display.setCursor(0, 25);
+  display.setTextSize(1);
+  display.println(msg);
+  display.display();
+}
+
+void displayData(int bpm, float spo2, bool risk) {
+
+  display.clearDisplay();
+
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.print("HR: ");
+  display.print(bpm);
+  display.println(" bpm");
+
+  display.print("SpO2: ");
+  display.print(spo2);
+  display.println(" %");
+
+  display.println("");
+
+  display.setTextSize(2);
+
+  if (risk) {
+    display.println("LOW Hb");
+  } else {
+    display.println("Normal");
+  }
+
+  display.display();
+}
+
+float estimateSpO2() {
+
+  long red = particleSensor.getRed();
+  long ir = particleSensor.getIR();
+
+  float ratio = (float)red / (float)ir;
+  float spo2 = 110 - 25 * ratio;
+
+  if (spo2 > 100) spo2 = 100;
+  if (spo2 < 80) spo2 = 80;
+
+  return spo2;
+}
+  
